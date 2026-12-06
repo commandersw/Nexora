@@ -1,0 +1,11 @@
+{
+  "name": "Nexora",
+  "short_name": "Nexora",
+  "description": "Next-Generation Minimal Messenger",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090C",
+  "theme_color": "#08090C",
+  "orientation": "portrait-primary",
+  "icons": []
+}
