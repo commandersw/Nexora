@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#06070A">
+  <meta name="theme-color" content="#08090C">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Nexora</title>
@@ -11,236 +11,283 @@
   <link rel="manifest" href="/manifest.json">
 </head>
 <body>
-  <!-- Global Ambient Background -->
-  <div class="ambient-bg" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
+  <!-- Ambient Background Layers -->
+  <div class="bg-ambient" aria-hidden="true">
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-orb bg-orb-3"></div>
+    <div class="bg-orb bg-orb-4"></div>
+    <div class="bg-noise"></div>
   </div>
 
   <div id="app">
-    <!-- Auth Screen -->
+    <!-- ========== AUTH ========== -->
     <div id="auth-screen" class="screen active">
-      <div class="auth-container glass">
-        <div class="logo-area">
-          <div class="logo-mark"></div>
-          <h1>Nexora</h1>
-          <p class="tagline">Next-Generation Minimal Messenger</p>
+      <div class="auth-wrapper">
+        <div class="auth-card glass-panel">
+          <div class="auth-brand">
+            <div class="brand-mark">
+              <svg viewBox="0 0 48 48" width="48" height="48" fill="none">
+                <rect x="4" y="4" width="40" height="40" rx="14" stroke="url(#brandGrad)" stroke-width="1.5" fill="rgba(255,255,255,0.04)"/>
+                <path d="M16 24h16M24 16v16" stroke="url(#brandGrad)" stroke-width="2.2" stroke-linecap="round"/>
+                <defs>
+                  <linearGradient id="brandGrad" x1="0" y1="0" x2="48" y2="48">
+                    <stop stop-color="#F5F5F7"/><stop offset="1" stop-color="#A8A8B8"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
+            <h1>Nexora</h1>
+            <p class="tagline">Next-Generation Minimal Messenger</p>
+          </div>
+
+          <div class="auth-switch">
+            <button type="button" class="switch-btn active" data-tab="login">Sign In</button>
+            <button type="button" class="switch-btn" data-tab="register">Create Account</button>
+          </div>
+
+          <form id="login-form" class="auth-form active" autocomplete="on">
+            <div class="field">
+              <label>Username</label>
+              <input type="text" name="username" autocomplete="username" required placeholder="username" spellcheck="false" inputmode="text">
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input type="password" name="password" autocomplete="current-password" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn-glow">Sign In</button>
+            <p class="form-error" id="login-error"></p>
+          </form>
+
+          <form id="register-form" class="auth-form" autocomplete="on">
+            <div class="field">
+              <label>Username</label>
+              <input type="text" name="username" autocomplete="username" required placeholder="username" spellcheck="false">
+            </div>
+            <div class="field">
+              <label>First Name</label>
+              <input type="text" name="firstName" autocomplete="given-name" required placeholder="Your name">
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input type="password" name="password" autocomplete="new-password" required placeholder="At least 6 characters">
+            </div>
+            <button type="submit" class="btn-glow">Create Account</button>
+            <p class="form-error" id="register-error"></p>
+          </form>
         </div>
-
-        <div class="auth-tabs">
-          <button class="auth-tab active" data-tab="login">Login</button>
-          <button class="auth-tab" data-tab="register">Register</button>
-        </div>
-
-        <form id="login-form" class="auth-form active">
-          <div class="input-group">
-            <label>Username</label>
-            <input type="text" name="username" autocomplete="username" required placeholder="username" spellcheck="false">
-          </div>
-          <div class="input-group">
-            <label>Password</label>
-            <input type="password" name="password" autocomplete="current-password" required placeholder="••••••••">
-          </div>
-          <button type="submit" class="btn-primary">Sign In</button>
-          <p class="form-error" id="login-error"></p>
-        </form>
-
-        <form id="register-form" class="auth-form">
-          <div class="input-group">
-            <label>Username</label>
-            <input type="text" name="username" autocomplete="username" required placeholder="username" spellcheck="false">
-          </div>
-          <div class="input-group">
-            <label>First Name</label>
-            <input type="text" name="firstName" autocomplete="given-name" required placeholder="Your name">
-          </div>
-          <div class="input-group">
-            <label>Password</label>
-            <input type="password" name="password" autocomplete="new-password" required placeholder="At least 6 characters">
-          </div>
-          <button type="submit" class="btn-primary">Create Account</button>
-          <p class="form-error" id="register-error"></p>
-        </form>
       </div>
     </div>
 
-    <!-- Main App -->
+    <!-- ========== MAIN ========== -->
     <div id="main-screen" class="screen">
       <header class="top-bar">
-        <div class="top-bar-left">
-          <h2 id="current-view-title">Chats</h2>
-        </div>
-        <div class="top-bar-right">
-          <button id="menu-btn" class="icon-btn glass-btn" aria-label="Menu">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="5" r="1.5"/>
-              <circle cx="12" cy="12" r="1.5"/>
-              <circle cx="12" cy="19" r="1.5"/>
-            </svg>
-          </button>
-        </div>
+        <h2 id="current-view-title">Chats</h2>
+        <button id="menu-btn" class="icon-circle glass-btn" aria-label="Menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>
+          </svg>
+        </button>
       </header>
 
-      <!-- Dropdown menu -->
-      <div id="top-menu" class="dropdown-menu glass-strong hidden">
+      <!-- Glass Dropdown -->
+      <div id="top-menu" class="glass-menu hidden">
         <button data-action="new-group">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          New Group
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>New Group</span>
         </button>
         <button data-action="new-channel">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-          New Channel
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+          <span>New Channel</span>
         </button>
         <button data-action="saved">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-          Saved Messages
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <span>Saved Messages</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button data-action="new-chat">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="14"/><line x1="9" y1="11" x2="15" y2="11"/></svg>
+          <span>New Private Chat</span>
         </button>
       </div>
 
       <main id="content">
-        <!-- Chats Tab -->
+        <!-- CHATS -->
         <section id="chats-view" class="view active">
-          <div class="search-bar glass">
+          <div class="search-pill glass-panel">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input type="search" id="chat-search" placeholder="Search or start chat with @username" spellcheck="false">
+            <input type="search" id="chat-search" placeholder="Search" spellcheck="false">
           </div>
           <div id="chat-list" class="chat-list"></div>
           <div id="empty-chats" class="empty-state">
-            <div class="empty-icon"></div>
+            <div class="empty-visual glass-panel"></div>
             <p>No conversations yet</p>
-            <span>Search a username or create a group to start messaging</span>
+            <span>Start a private chat or create a group</span>
+            <button class="btn-ghost" id="start-chat-btn">New Private Chat</button>
           </div>
         </section>
 
-        <!-- Profile Tab (directly editable) -->
+        <!-- PROFILE (direct edit) -->
         <section id="profile-view" class="view">
-          <div class="profile-header">
-            <div class="avatar-large" id="profile-avatar">
-              <span id="avatar-initials">?</span>
-              <div class="avatar-edit-hint">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <div class="profile-hero">
+            <div class="avatar-ring">
+              <div class="avatar-large" id="profile-avatar">
+                <span id="avatar-initials">?</span>
               </div>
+              <button class="avatar-edit-btn glass-btn" id="change-avatar-btn" aria-label="Change photo">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              </button>
             </div>
           </div>
 
-          <div class="profile-form">
-            <div class="profile-card glass">
-              <div class="profile-field">
+          <form id="profile-form" class="profile-form">
+            <div class="glass-panel form-block">
+              <div class="field">
                 <label>First Name</label>
-                <input type="text" class="profile-input" id="pf-first-name" placeholder="First name" spellcheck="false">
+                <input type="text" id="pf-first-name" name="firstName" maxlength="64" required>
               </div>
-              <div class="profile-field">
+              <div class="field">
                 <label>Last Name</label>
-                <input type="text" class="profile-input" id="pf-last-name" placeholder="Last name" spellcheck="false">
+                <input type="text" id="pf-last-name" name="lastName" maxlength="64">
               </div>
-              <div class="profile-field">
+              <div class="field">
                 <label>Username</label>
-                <input type="text" class="profile-input" id="pf-username" placeholder="username" spellcheck="false">
+                <div class="input-prefix">
+                  <span>@</span>
+                  <input type="text" id="pf-username" name="username" maxlength="32" required spellcheck="false">
+                </div>
               </div>
-              <div class="profile-field">
+            </div>
+
+            <div class="glass-panel form-block">
+              <div class="field">
                 <label>Bio</label>
-                <input type="text" class="profile-input" id="pf-bio" placeholder="Write a short bio" spellcheck="false">
+                <textarea id="pf-bio" name="bio" rows="3" maxlength="300" placeholder="A few words about you"></textarea>
               </div>
-              <div class="profile-field">
+              <div class="field">
                 <label>Birthday</label>
-                <input type="date" class="profile-input" id="pf-birthday">
+                <input type="date" id="pf-birthday" name="birthday">
               </div>
             </div>
 
             <div class="profile-actions">
-              <button class="btn-primary" id="save-profile-btn">Save Changes</button>
-              <p class="profile-save-status" id="profile-save-status">Saved</p>
-              <button class="btn-danger" id="logout-btn">Log Out</button>
+              <button type="submit" class="btn-glow" id="save-profile-btn">Save Changes</button>
+              <button type="button" class="btn-outline danger" id="logout-btn">Log Out</button>
             </div>
-          </div>
+          </form>
         </section>
 
-        <!-- Settings Tab -->
+        <!-- SETTINGS -->
         <section id="settings-view" class="view">
-          <div class="settings-group glass">
-            <h3>Account</h3>
-            <button class="settings-item" data-setting="privacy">
+          <div class="settings-section glass-panel">
+            <h3 class="section-label">Account</h3>
+            <button class="settings-row" data-setting="privacy">
+              <div class="row-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </div>
               <span>Privacy & Security</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+              <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
             </button>
-            <button class="settings-item" data-setting="sessions">
+            <button class="settings-row" data-setting="sessions">
+              <div class="row-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </div>
               <span>Active Sessions</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+              <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
             </button>
           </div>
-          <div class="settings-group glass">
-            <h3>Chat</h3>
-            <button class="settings-item" data-setting="chat">
-              <span>Chat Settings</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-            </button>
-            <button class="settings-item" data-setting="background">
+
+          <div class="settings-section glass-panel">
+            <h3 class="section-label">Chat</h3>
+            <button class="settings-row" data-setting="chat">
+              <div class="row-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              </div>
               <span>Chat Background</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+              <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
             </button>
           </div>
-          <div class="settings-group glass">
-            <h3>About</h3>
-            <div class="settings-item static">
-              <span>Nexora v1.0.0</span>
+
+          <div class="settings-section glass-panel">
+            <h3 class="section-label">About</h3>
+            <div class="settings-row static">
+              <span>Nexora</span>
+              <span class="muted">v1.0.0</span>
             </div>
           </div>
         </section>
       </main>
 
-      <!-- Floating Bottom Navigation -->
-      <div class="bottom-nav-wrap">
-        <nav class="bottom-nav glass-strong">
+      <!-- FLOATING BOTTOM NAV -->
+      <nav class="bottom-nav-float">
+        <div class="nav-glass glass-panel">
           <button class="nav-item active" data-tab="chats">
-            <span class="nav-indicator"></span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span>Chats</span>
           </button>
           <button class="nav-item" data-tab="profile">
-            <span class="nav-indicator"></span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             <span>Profile</span>
           </button>
           <button class="nav-item" data-tab="settings">
-            <span class="nav-indicator"></span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>Settings</span>
           </button>
-        </nav>
-      </div>
+        </div>
+      </nav>
     </div>
 
-    <!-- Chat Conversation View -->
+    <!-- ========== CONVERSATION ========== -->
     <div id="conversation-screen" class="screen">
       <header class="chat-header">
-        <button id="back-btn" class="icon-btn">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        <button id="back-btn" class="icon-circle glass-btn">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
         </button>
-        <div class="chat-header-info">
+        <div class="chat-peer">
           <div class="chat-avatar" id="chat-avatar"></div>
-          <div>
+          <div class="chat-peer-meta">
             <h3 id="chat-title">Chat</h3>
-            <span id="chat-status" class="status"></span>
+            <span id="chat-status" class="status-text"></span>
           </div>
         </div>
-        <button class="icon-btn">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+        <button class="icon-circle glass-btn" id="chat-more-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>
+          </svg>
         </button>
       </header>
 
-      <div id="messages-container" class="messages-container"></div>
+      <div id="messages-container" class="messages-area"></div>
 
-      <div class="composer">
-        <button class="icon-btn attach-btn" id="attach-btn">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-        </button>
-        <div class="composer-input-wrap">
+      <div class="composer-bar">
+        <div class="composer-glass glass-panel">
+          <button class="icon-circle attach-btn" id="attach-btn">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
           <textarea id="message-input" rows="1" placeholder="Message" spellcheck="false"></textarea>
+          <button class="send-circle" id="send-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
         </div>
-        <button class="icon-btn send-btn" id="send-btn">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        </button>
+      </div>
+    </div>
+
+    <!-- Modal / Prompt for New Private Chat -->
+    <div id="modal-overlay" class="modal-overlay hidden">
+      <div class="modal-card glass-panel">
+        <h3 id="modal-title">New Private Chat</h3>
+        <p class="modal-desc">Enter a username to start chatting</p>
+        <div class="field">
+          <div class="input-prefix">
+            <span>@</span>
+            <input type="text" id="modal-input" placeholder="username" spellcheck="false" autocomplete="off">
+          </div>
+        </div>
+        <p class="form-error" id="modal-error"></p>
+        <div class="modal-actions">
+          <button class="btn-outline" id="modal-cancel">Cancel</button>
+          <button class="btn-glow" id="modal-confirm">Start Chat</button>
+        </div>
       </div>
     </div>
   </div>

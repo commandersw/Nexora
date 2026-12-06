@@ -109,13 +109,36 @@ io.on('connection', (socket) => {
     if (!socket.user) return;
     const id = Number(conversationId);
     if (!id) return;
-
-    // Membership is checked on the API side; for speed we join here
     socket.join(`conv:${id}`);
   });
 
   socket.on('leave_conversation', (conversationId) => {
     socket.leave(`conv:${Number(conversationId)}`);
+  });
+
+  socket.on('send_message', (payload, ack) => {
+    if (!socket.user) {
+      if (typeof ack === 'function') ack({ error: 'Unauthorized' });
+      return;
+    }
+    try {
+      const { conversation_id, content, reply_to_id } = payload || {};
+      const messageService = require('./services/messageService');
+      const message = messageService.sendTextMessage({
+        conversationId: Number(conversation_id),
+        senderId: socket.user.id,
+        content,
+        replyToId: reply_to_id || null
+      });
+
+      io.to(`conv:${message.conversation_id}`).emit('new_message', message);
+      // Also notify the other user room for chat list updates
+      io.to(`user:${socket.user.id}`).emit('conversation_updated', { conversation_id: message.conversation_id });
+
+      if (typeof ack === 'function') ack({ message });
+    } catch (err) {
+      if (typeof ack === 'function') ack({ error: err.message || 'Failed to send' });
+    }
   });
 
   socket.on('disconnect', () => {
