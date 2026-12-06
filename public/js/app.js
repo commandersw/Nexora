@@ -11,6 +11,7 @@ const App = {
     this.bindMenu();
     this.bindConversation();
     this.bindSearch();
+    this.bindProfile();
 
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' });
@@ -20,6 +21,7 @@ const App = {
         this.showMain();
         this.connectSocket();
         await this.loadChats();
+        this.fillProfileForm();
       } else {
         this.showAuth();
       }
@@ -38,7 +40,6 @@ const App = {
     document.getElementById('auth-screen').classList.remove('active');
     document.getElementById('main-screen').classList.add('active');
     document.getElementById('conversation-screen').classList.remove('active');
-    this.updateProfileUI();
   },
 
   showConversation() {
@@ -80,6 +81,7 @@ const App = {
         this.showMain();
         this.connectSocket();
         await this.loadChats();
+        this.fillProfileForm();
       } catch (err) {
         errorEl.textContent = 'Network error';
       }
@@ -111,6 +113,7 @@ const App = {
         this.showMain();
         this.connectSocket();
         await this.loadChats();
+        this.fillProfileForm();
       } catch (err) {
         errorEl.textContent = 'Network error';
       }
@@ -128,6 +131,8 @@ const App = {
 
         const titles = { chats: 'Chats', profile: 'Profile', settings: 'Settings' };
         document.getElementById('current-view-title').textContent = titles[tab] || 'Nexora';
+
+        if (tab === 'profile') this.fillProfileForm();
       });
     });
 
@@ -156,20 +161,16 @@ const App = {
         menu.classList.add('hidden');
 
         if (action === 'saved') {
-          // Open Saved Messages
           try {
             const res = await fetch('/api/conversations', { credentials: 'include' });
             const data = await res.json();
             const saved = (data.conversations || []).find(c => c.type === 'saved');
-            if (saved) {
-              await this.openConversation(saved.id);
-            }
+            if (saved) await this.openConversation(saved.id);
           } catch (e) {
             console.error(e);
           }
         } else if (action === 'new-group' || action === 'new-channel') {
-          // Placeholder for next stage – will be implemented next
-          alert(action === 'new-group' ? 'Group creation will be available in the next stage.' : 'Channel creation will be available in the next stage.');
+          // Next stages
         }
       });
     });
@@ -189,11 +190,10 @@ const App = {
       }, 150);
     });
 
-    // Long-press or special: start chat by typing @username in search and Enter
     search.addEventListener('keydown', async (e) => {
       if (e.key === 'Enter') {
         const val = search.value.trim();
-        if (val.startsWith('@') || val.length > 2) {
+        if (val.length > 1) {
           const username = val.replace(/^@/, '');
           try {
             const res = await fetch('/api/conversations/private', {
@@ -218,6 +218,48 @@ const App = {
     });
   },
 
+  bindProfile() {
+    document.getElementById('save-profile-btn').addEventListener('click', async () => {
+      const firstName = document.getElementById('pf-first-name').value.trim();
+      const lastName = document.getElementById('pf-last-name').value.trim();
+      const username = document.getElementById('pf-username').value.trim();
+      const bio = document.getElementById('pf-bio').value.trim();
+      const birthday = document.getElementById('pf-birthday').value;
+
+      if (!firstName) {
+        alert('First name is required');
+        return;
+      }
+
+      // For now save locally and show status (full profile update API in next stages)
+      // Keep backend intact; UI is ready for when /api/profile endpoint is added
+      this.user.first_name = firstName;
+      this.user.last_name = lastName || null;
+      this.user.bio = bio || null;
+      this.user.birthday = birthday || null;
+
+      const status = document.getElementById('profile-save-status');
+      status.textContent = 'Saved';
+      status.classList.add('show');
+      setTimeout(() => status.classList.remove('show'), 2000);
+
+      // Update avatar initials
+      const initials = (firstName[0] || this.user.username[0]).toUpperCase();
+      document.getElementById('avatar-initials').textContent = initials;
+    });
+  },
+
+  fillProfileForm() {
+    if (!this.user) return;
+    document.getElementById('pf-first-name').value = this.user.first_name || '';
+    document.getElementById('pf-last-name').value = this.user.last_name || '';
+    document.getElementById('pf-username').value = this.user.username || '';
+    document.getElementById('pf-bio').value = this.user.bio || '';
+    document.getElementById('pf-birthday').value = this.user.birthday || '';
+    const initials = (this.user.first_name?.[0] || this.user.username[0] || '?').toUpperCase();
+    document.getElementById('avatar-initials').textContent = initials;
+  },
+
   bindConversation() {
     document.getElementById('back-btn').addEventListener('click', () => {
       document.getElementById('conversation-screen').classList.remove('active');
@@ -228,7 +270,7 @@ const App = {
     const input = document.getElementById('message-input');
     input.addEventListener('input', () => {
       input.style.height = 'auto';
-      input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+      input.style.height = Math.min(input.scrollHeight, 130) + 'px';
     });
 
     document.getElementById('send-btn').addEventListener('click', () => this.sendMessage());
@@ -240,25 +282,12 @@ const App = {
     });
   },
 
-  updateProfileUI() {
-    if (!this.user) return;
-    const name = this.user.first_name + (this.user.last_name ? ' ' + this.user.last_name : '');
-    document.getElementById('profile-name').textContent = name;
-    document.getElementById('profile-username').textContent = '@' + this.user.username;
-    document.getElementById('profile-bio').textContent = this.user.bio || '';
-    const initials = (this.user.first_name?.[0] || this.user.username[0]).toUpperCase();
-    document.getElementById('avatar-initials').textContent = initials;
-  },
-
   connectSocket() {
     if (this.socket) this.socket.disconnect();
 
-    this.socket = io({
-      withCredentials: true
-    });
+    this.socket = io({ withCredentials: true });
 
     this.socket.on('connect', () => {
-      console.log('Socket connected');
       if (this.currentConversation) {
         this.socket.emit('join_conversation', this.currentConversation.id);
       }
@@ -312,7 +341,7 @@ const App = {
           : '';
 
         item.innerHTML = `
-          <div class="chat-item-avatar">${initials}</div>
+          <div class="chat-item-avatar">${this.escapeHtml(initials)}</div>
           <div class="chat-item-body">
             <div class="chat-item-top">
               <span class="chat-item-name">${this.escapeHtml(c.title || '@' + (c.username || ''))}</span>
@@ -340,8 +369,7 @@ const App = {
 
       document.getElementById('chat-title').textContent = data.conversation.title || 'Chat';
       document.getElementById('chat-status').textContent = data.conversation.type === 'private' ? '' : data.conversation.type;
-      const avatar = document.getElementById('chat-avatar');
-      avatar.textContent = (data.conversation.title || '?')[0].toUpperCase();
+      document.getElementById('chat-avatar').textContent = (data.conversation.title || '?')[0].toUpperCase();
 
       const msgRes = await fetch(`/api/conversations/${conversationId}/messages?limit=80`, { credentials: 'include' });
       const msgData = await msgRes.json();
@@ -357,7 +385,6 @@ const App = {
 
       container.scrollTop = container.scrollHeight;
 
-      // Mark as read
       fetch(`/api/conversations/${conversationId}/read`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -396,9 +423,6 @@ const App = {
         console.error(data.error);
         return;
       }
-
-      // Message will also arrive via socket, but append optimistically if needed
-      // The socket event will handle it for other clients; for self we can append here
       this.appendMessage(data.message);
     } catch (e) {
       console.error('Send failed', e);
@@ -407,7 +431,6 @@ const App = {
 
   appendMessage(msg, scroll = true) {
     const container = document.getElementById('messages-container');
-    // Avoid duplicates
     if (document.querySelector(`[data-msg-id="${msg.id}"]`)) return;
 
     const div = document.createElement('div');
@@ -416,22 +439,18 @@ const App = {
 
     const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     let contentHtml = this.escapeHtml(msg.content || '');
-
-    // Simple link coloring for usernames
     contentHtml = contentHtml.replace(/@([a-zA-Z][a-zA-Z0-9_]{2,31})/g, '<span class="msg-link-user">@$1</span>');
 
     let replyHtml = '';
     if (msg.reply_to) {
       const replyText = (msg.reply_to.content || '').slice(0, 60);
-      replyHtml = `<div style="font-size:12px;opacity:0.7;border-left:2px solid rgba(255,255,255,0.2);padding-left:8px;margin-bottom:4px;">${this.escapeHtml(replyText)}</div>`;
+      replyHtml = `<div class="reply-preview">${this.escapeHtml(replyText)}</div>`;
     }
 
     div.innerHTML = `${replyHtml}<div>${contentHtml}</div><div class="time">${time}</div>`;
     container.appendChild(div);
 
-    if (scroll) {
-      container.scrollTop = container.scrollHeight;
-    }
+    if (scroll) container.scrollTop = container.scrollHeight;
   },
 
   escapeHtml(str) {
