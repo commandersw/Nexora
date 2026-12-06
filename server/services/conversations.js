@@ -1,24 +1,21 @@
 'use strict';
 
 const { getDb } = require('../db/database');
-const { normalizeUsername } = require('../utils/crypto');
+const { normalizeUsername, isValidUsername } = require('../utils/crypto');
 
 /**
  * Get or create a private conversation between two users.
  */
 function getOrCreatePrivateConversation(userId1, userId2) {
-  const db = getDb();
   if (userId1 === userId2) {
-    // Saved Messages is already created at registration
-    const saved = db.prepare(`
-      SELECT c.id FROM conversations c
-      JOIN conversation_members cm ON cm.conversation_id = c.id
-      WHERE c.type = 'saved' AND cm.user_id = ?
-    `).get(userId1);
-    return saved ? saved.id : null;
+    throw new Error('Cannot create private chat with yourself');
   }
 
-  // Look for existing private conversation between the two users
+  const db = getDb();
+  const a = Math.min(userId1, userId2);
+  const b = Math.max(userId1, userId2);
+
+  // Look for existing private conversation between these two users
   const existing = db.prepare(`
     SELECT c.id
     FROM conversations c
@@ -26,30 +23,64 @@ function getOrCreatePrivateConversation(userId1, userId2) {
     JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
     WHERE c.type = 'private'
     LIMIT 1
-  `).get(userId1, userId2);
+  `).get(a, b);
 
   if (existing) return existing.id;
 
   // Create new private conversation
-  const result = db.prepare(`
-    INSERT INTO conversations (type, owner_id) VALUES ('private', ?)
-  `).run(userId1);
+  const result = db.transaction(() => {
+    const conv = db.prepare(`
+      INSERT INTO conversations (type, owner_id) VALUES ('private', ?)
+    `).run(userId1);
 
-  const convId = result.lastInsertRowid;
+    const convId = conv.lastInsertRowid;
 
-  db.prepare(`
-    INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')
-  `).run(convId, userId1);
+    db.prepare(`
+      INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')
+    `).run(convId, userId1);
 
-  db.prepare(`
-    INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')
-  `).run(convId, userId2);
+    db.prepare(`
+      INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')
+    `).run(convId, userId2);
 
-  return convId;
+    return convId;
+  })();
+
+  return result;
 }
 
 /**
- * List conversations for a user with last message preview.
+ * Get the Saved Messages conversation for a user.
+ */
+function getSavedMessagesConversation(userId) {
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT c.id
+    FROM conversations c
+    JOIN conversation_members m ON m.conversation_id = c.id
+    WHERE c.type = 'saved' AND m.user_id = ?
+    LIMIT 1
+  `).get(userId);
+
+  if (row) return row.id;
+
+  // Should already exist from registration, but create if missing
+  const result = db.transaction(() => {
+    const conv = db.prepare(`
+      INSERT INTO conversations (type, title, owner_id) VALUES ('saved', 'Saved Messages', ?)
+    `).run(userId);
+    const convId = conv.lastInsertRowid;
+    db.prepare(`
+      INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'owner')
+    `).run(convId, userId);
+    return convId;
+  })();
+
+  return result;
+}
+
+/**
+ * List conversations for a user (chat list).
  */
 function listConversations(userId) {
   const db = getDb();
@@ -74,17 +105,13 @@ function listConversations(userId) {
         ORDER BY m.created_at DESC LIMIT 1
       ) AS last_message_at,
       (
-        SELECT content_type FROM messages m
-        WHERE m.conversation_id = c.id AND m.is_deleted = 0
-        ORDER BY m.created_at DESC LIMIT 1
-      ) AS last_message_type,
-      (
         SELECT COUNT(*) FROM messages m
-        LEFT JOIN message_reads mr ON mr.message_id = m.id AND mr.user_id = ?
         WHERE m.conversation_id = c.id
-          AND m.sender_id != ?
           AND m.is_deleted = 0
-          AND mr.message_id IS NULL
+          AND m.sender_id != ?
+          AND m.id NOT IN (
+            SELECT message_id FROM message_reads WHERE user_id = ?
+          )
       ) AS unread_count
     FROM conversations c
     JOIN conversation_members cm ON cm.conversation_id = c.id
@@ -101,11 +128,12 @@ function listConversations(userId) {
         JOIN users u ON u.id = cm.user_id
         JOIN user_profiles p ON p.user_id = u.id
         WHERE cm.conversation_id = ? AND cm.user_id != ?
+        LIMIT 1
       `).get(row.id, userId);
 
       if (other) {
         row.title = other.first_name + (other.last_name ? ' ' + other.last_name : '');
-        row.peer = {
+        row.other_user = {
           id: other.id,
           username: other.username,
           first_name: other.first_name,
@@ -122,26 +150,18 @@ function listConversations(userId) {
 }
 
 /**
- * Check if user is a member of the conversation.
- */
-function isMember(conversationId, userId) {
-  const db = getDb();
-  const row = db.prepare(`
-    SELECT 1 FROM conversation_members
-    WHERE conversation_id = ? AND user_id = ?
-  `).get(conversationId, userId);
-  return !!row;
-}
-
-/**
- * Get conversation details.
+ * Get conversation details if user is a member.
  */
 function getConversation(conversationId, userId) {
-  if (!isMember(conversationId, userId)) return null;
-
   const db = getDb();
+  const membership = db.prepare(`
+    SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?
+  `).get(conversationId, userId);
+
+  if (!membership) return null;
+
   const conv = db.prepare(`
-    SELECT id, type, title, username, bio, avatar_path, is_public, owner_id, created_at
+    SELECT id, type, title, username, bio, avatar_path, is_public, owner_id, created_at, updated_at
     FROM conversations WHERE id = ?
   `).get(conversationId);
 
@@ -155,61 +175,35 @@ function getConversation(conversationId, userId) {
       JOIN user_profiles p ON p.user_id = u.id
       WHERE cm.conversation_id = ? AND cm.user_id != ?
     `).get(conversationId, userId);
-
+    conv.other_user = other;
     if (other) {
       conv.title = other.first_name + (other.last_name ? ' ' + other.last_name : '');
-      conv.peer = other;
-      conv.avatar_path = other.avatar_path;
     }
-  } else if (conv.type === 'saved') {
-    conv.title = 'Saved Messages';
   }
 
   return conv;
 }
 
 /**
- * Start a private chat by username.
+ * Find user by username for starting a chat.
  */
-function startPrivateByUsername(currentUserId, targetUsername) {
-  const db = getDb();
-  const normalized = normalizeUsername(targetUsername);
-  if (!normalized) return { error: 'Invalid username' };
+function findUserByUsername(username) {
+  const normalized = normalizeUsername(username);
+  if (!normalized || !isValidUsername(normalized)) return null;
 
-  const target = db.prepare(`
-    SELECT u.id, u.username, p.first_name, p.last_name
+  const db = getDb();
+  return db.prepare(`
+    SELECT u.id, u.username, p.first_name, p.last_name, p.avatar_path, p.bio
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     WHERE u.username = ?
   `).get(normalized);
-
-  if (!target) return { error: 'User not found' };
-  if (target.id === currentUserId) {
-    // Return Saved Messages
-    const saved = db.prepare(`
-      SELECT c.id FROM conversations c
-      JOIN conversation_members cm ON cm.conversation_id = c.id
-      WHERE c.type = 'saved' AND cm.user_id = ?
-    `).get(currentUserId);
-    return { conversationId: saved ? saved.id : null };
-  }
-
-  // Check if blocked
-  const blocked = db.prepare(`
-    SELECT 1 FROM blocked_users
-    WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
-  `).get(currentUserId, target.id, target.id, currentUserId);
-
-  if (blocked) return { error: 'Cannot start conversation' };
-
-  const convId = getOrCreatePrivateConversation(currentUserId, target.id);
-  return { conversationId: convId, peer: target };
 }
 
 module.exports = {
   getOrCreatePrivateConversation,
+  getSavedMessagesConversation,
   listConversations,
-  isMember,
   getConversation,
-  startPrivateByUsername
+  findUserByUsername
 };

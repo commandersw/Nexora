@@ -1,25 +1,28 @@
 'use strict';
 
 const { getDb } = require('../db/database');
-const { isMember } = require('./conversations');
 
 /**
- * Send a text message.
+ * Send a text message to a conversation.
+ * Returns the created message object.
  */
-function sendMessage({ conversationId, senderId, content, replyToId = null, contentType = 'text' }) {
-  if (!isMember(conversationId, senderId)) {
-    return { error: 'Not a member of this conversation' };
-  }
-
+function sendTextMessage({ conversationId, senderId, content, replyToId = null }) {
   if (!content || typeof content !== 'string' || content.trim().length === 0) {
-    return { error: 'Message content is required' };
+    throw new Error('Message content is required');
   }
-
   if (content.length > 4000) {
-    return { error: 'Message too long' };
+    throw new Error('Message is too long');
   }
 
   const db = getDb();
+
+  // Verify membership
+  const member = db.prepare(`
+    SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?
+  `).get(conversationId, senderId);
+  if (!member) {
+    throw new Error('Not a member of this conversation');
+  }
 
   // Validate reply_to if present
   if (replyToId) {
@@ -27,14 +30,14 @@ function sendMessage({ conversationId, senderId, content, replyToId = null, cont
       SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND is_deleted = 0
     `).get(replyToId, conversationId);
     if (!replyMsg) {
-      return { error: 'Reply target not found' };
+      throw new Error('Reply target not found');
     }
   }
 
   const result = db.prepare(`
     INSERT INTO messages (conversation_id, sender_id, content, content_type, reply_to_id, status)
-    VALUES (?, ?, ?, ?, ?, 'sent')
-  `).run(conversationId, senderId, content.trim(), contentType, replyToId);
+    VALUES (?, ?, ?, 'text', ?, 'sent')
+  `).run(conversationId, senderId, content.trim(), replyToId);
 
   const messageId = result.lastInsertRowid;
 
@@ -43,10 +46,12 @@ function sendMessage({ conversationId, senderId, content, replyToId = null, cont
     UPDATE conversations SET updated_at = datetime('now') WHERE id = ?
   `).run(conversationId);
 
-  // Fetch the full message
-  const message = getMessageById(messageId);
+  // Mark as read by sender
+  db.prepare(`
+    INSERT OR IGNORE INTO message_reads (message_id, user_id) VALUES (?, ?)
+  `).run(messageId, senderId);
 
-  return { message };
+  return getMessageById(messageId);
 }
 
 /**
@@ -80,42 +85,38 @@ function getMessageById(messageId) {
 
   if (msg.reply_to_id) {
     const reply = db.prepare(`
-      SELECT m.id, m.content, m.content_type, m.sender_id,
-             u.username AS sender_username, p.first_name AS sender_first_name
+      SELECT m.id, m.content, m.sender_id, u.username AS sender_username, p.first_name AS sender_first_name
       FROM messages m
       LEFT JOIN users u ON u.id = m.sender_id
       LEFT JOIN user_profiles p ON p.user_id = m.sender_id
       WHERE m.id = ?
     `).get(msg.reply_to_id);
-    msg.reply_to = reply || null;
+    msg.reply_to = reply;
   }
 
   return msg;
 }
 
 /**
- * Get messages for a conversation (paginated).
+ * Load messages for a conversation (paginated, newest first or chronological).
  */
 function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {}) {
-  if (!isMember(conversationId, userId)) {
-    return { error: 'Not a member' };
+  const db = getDb();
+
+  // Verify membership
+  const member = db.prepare(`
+    SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?
+  `).get(conversationId, userId);
+  if (!member) {
+    throw new Error('Not a member of this conversation');
   }
 
-  const db = getDb();
   let rows;
-
   if (beforeId) {
     rows = db.prepare(`
       SELECT
-        m.id,
-        m.conversation_id,
-        m.sender_id,
-        m.content,
-        m.content_type,
-        m.status,
-        m.reply_to_id,
-        m.is_deleted,
-        m.created_at,
+        m.id, m.conversation_id, m.sender_id, m.content, m.content_type, m.status,
+        m.reply_to_id, m.is_deleted, m.created_at, m.updated_at,
         u.username AS sender_username,
         p.first_name AS sender_first_name,
         p.last_name AS sender_last_name,
@@ -130,15 +131,8 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
   } else {
     rows = db.prepare(`
       SELECT
-        m.id,
-        m.conversation_id,
-        m.sender_id,
-        m.content,
-        m.content_type,
-        m.status,
-        m.reply_to_id,
-        m.is_deleted,
-        m.created_at,
+        m.id, m.conversation_id, m.sender_id, m.content, m.content_type, m.status,
+        m.reply_to_id, m.is_deleted, m.created_at, m.updated_at,
         u.username AS sender_username,
         p.first_name AS sender_first_name,
         p.last_name AS sender_last_name,
@@ -156,89 +150,69 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
   for (const msg of rows) {
     if (msg.reply_to_id) {
       const reply = db.prepare(`
-        SELECT m.id, m.content, m.content_type, m.sender_id,
-               u.username AS sender_username, p.first_name AS sender_first_name
+        SELECT m.id, m.content, m.sender_id, u.username AS sender_username, p.first_name AS sender_first_name
         FROM messages m
         LEFT JOIN users u ON u.id = m.sender_id
         LEFT JOIN user_profiles p ON p.user_id = m.sender_id
         WHERE m.id = ?
       `).get(msg.reply_to_id);
-      msg.reply_to = reply || null;
+      msg.reply_to = reply;
     }
   }
 
-  // Return in chronological order
-  return { messages: rows.reverse() };
+  // Return chronological order (oldest first for display)
+  return rows.reverse();
 }
 
 /**
- * Mark messages as read.
+ * Mark messages as read up to a certain message.
  */
 function markAsRead(conversationId, userId, upToMessageId = null) {
-  if (!isMember(conversationId, userId)) return { error: 'Not a member' };
-
   const db = getDb();
 
-  let messages;
   if (upToMessageId) {
-    messages = db.prepare(`
-      SELECT id FROM messages
-      WHERE conversation_id = ? AND sender_id != ? AND is_deleted = 0 AND id <= ?
-    `).all(conversationId, userId, upToMessageId);
-  } else {
-    messages = db.prepare(`
-      SELECT id FROM messages
-      WHERE conversation_id = ? AND sender_id != ? AND is_deleted = 0
-    `).all(conversationId, userId);
-  }
-
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO message_reads (message_id, user_id) VALUES (?, ?)
-  `);
-
-  for (const m of messages) {
-    insert.run(m.id, userId);
-  }
-
-  // Update status of those messages to 'read' for the sender side
-  if (messages.length > 0) {
-    const ids = messages.map(m => m.id);
-    // Simple approach: mark as read
     db.prepare(`
-      UPDATE messages SET status = 'read'
-      WHERE id IN (${ids.map(() => '?').join(',')}) AND status != 'read'
-    `).run(...ids);
+      INSERT OR IGNORE INTO message_reads (message_id, user_id)
+      SELECT id, ? FROM messages
+      WHERE conversation_id = ? AND id <= ? AND sender_id != ? AND is_deleted = 0
+    `).run(userId, conversationId, upToMessageId, userId);
+  } else {
+    db.prepare(`
+      INSERT OR IGNORE INTO message_reads (message_id, user_id)
+      SELECT id, ? FROM messages
+      WHERE conversation_id = ? AND sender_id != ? AND is_deleted = 0
+    `).run(userId, conversationId, userId);
   }
-
-  return { marked: messages.length };
 }
 
 /**
- * Soft-delete a message.
+ * Soft-delete a message (only sender or authorized can delete).
  */
 function deleteMessage(messageId, userId) {
   const db = getDb();
   const msg = db.prepare(`
-    SELECT id, conversation_id, sender_id FROM messages WHERE id = ? AND is_deleted = 0
+    SELECT id, sender_id, conversation_id FROM messages WHERE id = ? AND is_deleted = 0
   `).get(messageId);
 
-  if (!msg) return { error: 'Message not found' };
+  if (!msg) {
+    throw new Error('Message not found');
+  }
 
-  // Only sender can delete for now (full permission system later)
+  // For now: only the sender can delete (will expand for admin rights later)
   if (msg.sender_id !== userId) {
-    return { error: 'Permission denied' };
+    throw new Error('Not allowed to delete this message');
   }
 
   db.prepare(`
-    UPDATE messages SET is_deleted = 1, deleted_at = datetime('now'), content = NULL
+    UPDATE messages SET is_deleted = 1, deleted_at = datetime('now'), content = NULL, updated_at = datetime('now')
     WHERE id = ?
   `).run(messageId);
 
-  return { success: true, conversationId: msg.conversation_id };
+  return { id: messageId, conversation_id: msg.conversation_id };
 }
 
 module.exports = {
-  sendMessage,
+  sendTextMessage,
   getMessageById,
   getMessages,
   markAsRead,

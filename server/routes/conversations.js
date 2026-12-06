@@ -2,51 +2,71 @@
 
 const express = require('express');
 const { authRequired } = require('../middleware/auth');
-const convService = require('../services/conversations');
-const msgService = require('../services/messages');
+const conversationService = require('../services/conversations');
+const messageService = require('../services/messages');
 
 const router = express.Router();
 
-// GET /api/conversations
+// GET /api/conversations — chat list
 router.get('/', authRequired, (req, res) => {
   try {
-    const list = convService.listConversations(req.user.id);
+    const list = conversationService.listConversations(req.user.id);
     res.json({ conversations: list });
   } catch (err) {
-    console.error('List conversations error:', err);
+    console.error('listConversations error:', err);
     res.status(500).json({ error: 'Failed to load conversations' });
   }
 });
 
-// POST /api/conversations/private  { username }
+// GET /api/conversations/saved/me — open Saved Messages (must be before :id)
+router.get('/saved/me', authRequired, (req, res) => {
+  try {
+    const conversationId = conversationService.getSavedMessagesConversation(req.user.id);
+    const conv = conversationService.getConversation(conversationId, req.user.id);
+    res.json({ conversation: conv });
+  } catch (err) {
+    console.error('savedMessages error:', err);
+    res.status(500).json({ error: 'Failed to open Saved Messages' });
+  }
+});
+
+// POST /api/conversations/private — start or open private chat with a username
 router.post('/private', authRequired, (req, res) => {
   try {
     const { username } = req.body;
-    if (!username) {
-      return res.status(400).json({ error: 'Username is required' });
+    if (!username) return res.status(400).json({ error: 'Username is required' });
+
+    const target = conversationService.findUserByUsername(username);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (target.id === req.user.id) {
+      return res.status(400).json({ error: 'Cannot start a chat with yourself' });
     }
-    const result = convService.startPrivateByUsername(req.user.id, username);
-    if (result.error) {
-      return res.status(404).json({ error: result.error });
-    }
-    const conv = convService.getConversation(result.conversationId, req.user.id);
+
+    const conversationId = conversationService.getOrCreatePrivateConversation(
+      req.user.id,
+      target.id
+    );
+
+    const conv = conversationService.getConversation(conversationId, req.user.id);
     res.json({ conversation: conv });
   } catch (err) {
-    console.error('Start private chat error:', err);
-    res.status(500).json({ error: 'Failed to start conversation' });
+    console.error('createPrivate error:', err);
+    res.status(500).json({ error: err.message || 'Failed to create conversation' });
   }
 });
 
 // GET /api/conversations/:id
 router.get('/:id', authRequired, (req, res) => {
   try {
-    const conv = convService.getConversation(Number(req.params.id), req.user.id);
-    if (!conv) {
-      return res.status(404).json({ error: 'Conversation not found' });
-    }
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid conversation id' });
+
+    const conv = conversationService.getConversation(id, req.user.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+
     res.json({ conversation: conv });
   } catch (err) {
-    console.error('Get conversation error:', err);
+    console.error('getConversation error:', err);
     res.status(500).json({ error: 'Failed to load conversation' });
   }
 });
@@ -54,88 +74,77 @@ router.get('/:id', authRequired, (req, res) => {
 // GET /api/conversations/:id/messages
 router.get('/:id/messages', authRequired, (req, res) => {
   try {
-    const conversationId = Number(req.params.id);
-    const limit = Math.min(Number(req.query.limit) || 50, 100);
-    const beforeId = req.query.before ? Number(req.query.before) : null;
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid conversation id' });
 
-    const result = msgService.getMessages(conversationId, req.user.id, { limit, beforeId });
-    if (result.error) {
-      return res.status(403).json({ error: result.error });
+    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
+    const beforeId = req.query.before ? parseInt(req.query.before, 10) : null;
+
+    const messages = messageService.getMessages(id, req.user.id, { limit, beforeId });
+
+    // Mark as read
+    if (messages.length > 0) {
+      const lastId = messages[messages.length - 1].id;
+      messageService.markAsRead(id, req.user.id, lastId);
     }
-    res.json(result);
+
+    res.json({ messages });
   } catch (err) {
-    console.error('Get messages error:', err);
-    res.status(500).json({ error: 'Failed to load messages' });
+    console.error('getMessages error:', err);
+    res.status(err.message === 'Not a member of this conversation' ? 403 : 500)
+      .json({ error: err.message || 'Failed to load messages' });
   }
 });
 
-// POST /api/conversations/:id/messages
+// POST /api/conversations/:id/messages — send text message (REST fallback)
 router.post('/:id/messages', authRequired, (req, res) => {
   try {
-    const conversationId = Number(req.params.id);
-    const { content, replyToId, contentType } = req.body;
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid conversation id' });
 
-    const result = msgService.sendMessage({
-      conversationId,
+    const { content, reply_to_id } = req.body;
+    const message = messageService.sendTextMessage({
+      conversationId: id,
       senderId: req.user.id,
       content,
-      replyToId: replyToId || null,
-      contentType: contentType || 'text'
+      replyToId: reply_to_id || null
     });
 
-    if (result.error) {
-      return res.status(400).json({ error: result.error });
-    }
-
-    // Emit via Socket.IO to other members
+    // Emit via Socket.IO if available
     const io = req.app.get('io');
     if (io) {
-      io.to(`conv:${conversationId}`).emit('new_message', result.message);
+      io.to(`conv:${id}`).emit('new_message', message);
     }
 
-    res.status(201).json({ message: result.message });
+    res.status(201).json({ message });
   } catch (err) {
-    console.error('Send message error:', err);
-    res.status(500).json({ error: 'Failed to send message' });
+    console.error('sendMessage error:', err);
+    const status = err.message.includes('Not a member') ? 403 : 400;
+    res.status(status).json({ error: err.message || 'Failed to send message' });
   }
 });
 
-// POST /api/conversations/:id/read
-router.post('/:id/read', authRequired, (req, res) => {
+// DELETE /api/conversations/:id/messages/:messageId
+router.delete('/:id/messages/:messageId', authRequired, (req, res) => {
   try {
-    const conversationId = Number(req.params.id);
-    const { upToMessageId } = req.body;
-    const result = msgService.markAsRead(conversationId, req.user.id, upToMessageId);
-    if (result.error) {
-      return res.status(403).json({ error: result.error });
-    }
-    res.json(result);
-  } catch (err) {
-    console.error('Mark read error:', err);
-    res.status(500).json({ error: 'Failed to mark as read' });
-  }
-});
+    const messageId = parseInt(req.params.messageId, 10);
+    if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message id' });
 
-// DELETE /api/messages/:id
-router.delete('/messages/:id', authRequired, (req, res) => {
-  try {
-    const result = msgService.deleteMessage(Number(req.params.id), req.user.id);
-    if (result.error) {
-      return res.status(result.error === 'Permission denied' ? 403 : 404).json({ error: result.error });
-    }
+    const result = messageService.deleteMessage(messageId, req.user.id);
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`conv:${result.conversationId}`).emit('message_deleted', {
-        messageId: Number(req.params.id),
-        conversationId: result.conversationId
+      io.to(`conv:${result.conversation_id}`).emit('message_deleted', {
+        id: result.id,
+        conversation_id: result.conversation_id
       });
     }
 
-    res.json({ success: true });
+    res.json({ success: true, id: result.id });
   } catch (err) {
-    console.error('Delete message error:', err);
-    res.status(500).json({ error: 'Failed to delete message' });
+    console.error('deleteMessage error:', err);
+    res.status(err.message.includes('Not allowed') || err.message.includes('not found') ? 403 : 500)
+      .json({ error: err.message || 'Failed to delete message' });
   }
 });
 
