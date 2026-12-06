@@ -180,18 +180,20 @@ const App = {
       };
 
       try {
-        // Profile update endpoint will be added; for now show feedback
-        // Keep structure ready
-        this.showToast('Profile update will be fully wired in next stage');
-        // Optimistic local update
-        if (this.user) {
-          this.user.first_name = payload.firstName;
-          this.user.last_name = payload.lastName || null;
-          this.user.username = payload.username;
-          this.user.bio = payload.bio || null;
-          this.user.birthday = payload.birthday;
-          this.fillProfileForm();
+        const res = await fetch('/api/profile/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          this.showToast(data.error || 'Could not save profile');
+          return;
         }
+        this.user = { ...this.user, ...data.profile };
+        this.fillProfileForm();
+        this.showToast('Profile saved');
       } catch (err) {
         this.showToast('Could not save profile');
       } finally {

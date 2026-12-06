@@ -17,6 +17,9 @@ const { hashToken } = require('./utils/crypto');
 
 const authRoutes = require('./routes/auth');
 const conversationRoutes = require('./routes/conversations');
+const profileRoutes = require('./routes/profile');
+const searchRoutes = require('./routes/search');
+const groupRoutes = require('./routes/groups');
 
 const app = express();
 const server = http.createServer(app);
@@ -48,6 +51,9 @@ app.use('/uploads', express.static(path.join(__dirname, '../data/uploads')));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/conversations', conversationRoutes);
+app.use('/api/profile', profileRoutes);
+app.use('/api/search', searchRoutes);
+app.use('/api/groups', groupRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', name: 'Nexora', time: new Date().toISOString() });
