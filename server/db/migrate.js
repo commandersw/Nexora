@@ -54,6 +54,7 @@ function runMigrations() {
     }
   }
 
+  try { require('./ensureColumns').ensureColumns(); } catch (e) { console.warn('ensureColumns:', e.message); }
   console.log('All migrations complete.');
   if (require.main === module) {
   closeDb();

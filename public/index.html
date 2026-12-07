@@ -279,6 +279,10 @@
 
       <div id="messages-container" class="messages-area"></div>
 
+      <div id="reply-bar" class="reply-bar hidden">
+        <div class="reply-bar-text" id="reply-bar-text"></div>
+        <button type="button" class="reply-bar-close" id="reply-bar-close" aria-label="Cancel reply">×</button>
+      </div>
       <div class="composer-bar">
         <div class="composer-glass glass-panel">
           <button class="icon-circle attach-btn" id="attach-btn">
@@ -314,5 +318,71 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/app.js"></script>
+
+  <!-- Message Context Menu -->
+  <div id="msg-ctx-menu" class="msg-ctx-menu hidden"></div>
+
+  <!-- Delete Dialog -->
+  <div id="delete-dialog" class="delete-dialog-overlay hidden">
+    <div class="delete-dialog">
+      <h3>Delete message?</h3>
+      <p>Choose how you want to delete this message.</p>
+      <div class="dlg-actions">
+        <button type="button" class="dlg-btn-everyone" id="dlg-delete-everyone">Delete for everyone</button>
+        <button type="button" class="dlg-btn-me" id="dlg-delete-me">Delete for me</button>
+        <button type="button" class="dlg-btn-cancel" id="dlg-delete-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Group/Channel Modal -->
+  <div id="create-modal" class="create-modal-overlay hidden">
+    <div class="create-modal">
+      <h2 id="create-modal-title">New</h2>
+      <div class="create-step active" data-step="1">
+        <div class="create-type-btns">
+          <button type="button" data-type="group" class="active">Group</button>
+          <button type="button" data-type="channel">Channel</button>
+        </div>
+        <div class="create-nav">
+          <button type="button" class="btn-back" id="create-cancel">Cancel</button>
+          <button type="button" class="btn-next" data-next="2">Next</button>
+        </div>
+      </div>
+      <div class="create-step" data-step="2">
+        <div class="create-field">
+          <label>Name</label>
+          <input type="text" id="create-name" placeholder="Name" maxlength="128">
+        </div>
+        <div class="create-field">
+          <label>Description (optional)</label>
+          <textarea id="create-bio" placeholder="About…" maxlength="500"></textarea>
+        </div>
+        <div class="create-nav">
+          <button type="button" class="btn-back" data-next="1">Back</button>
+          <button type="button" class="btn-next" data-next="3">Next</button>
+        </div>
+      </div>
+      <div class="create-step" data-step="3">
+        <div class="create-field">
+          <label>Visibility</label>
+          <div class="create-type-btns">
+            <button type="button" data-vis="public" class="active">Public</button>
+            <button type="button" data-vis="private">Private</button>
+          </div>
+        </div>
+        <div class="create-field" id="create-username-field">
+          <label>Username</label>
+          <input type="text" id="create-username" placeholder="username" spellcheck="false">
+          <div class="username-status" id="create-username-status"></div>
+        </div>
+        <div class="create-nav">
+          <button type="button" class="btn-back" data-next="2">Back</button>
+          <button type="button" class="btn-next" id="create-submit">Create</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

@@ -124,27 +124,45 @@ router.post('/:id/messages', authRequired, (req, res) => {
   }
 });
 
-// DELETE /api/conversations/:id/messages/:messageId
+// DELETE /api/conversations/:id/messages/:messageId?scope=me|everyone
 router.delete('/:id/messages/:messageId', authRequired, (req, res) => {
   try {
     const messageId = parseInt(req.params.messageId, 10);
     if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message id' });
+    const scope = (req.query.scope || req.body?.scope || 'everyone') === 'me' ? 'me' : 'everyone';
 
-    const result = messageService.deleteMessage(messageId, req.user.id);
+    const result = messageService.deleteMessage(messageId, req.user.id, scope);
 
     const io = req.app.get('io');
-    if (io) {
+    if (io && result.scope === 'everyone') {
       io.to(`conv:${result.conversation_id}`).emit('message_deleted', {
         id: result.id,
-        conversation_id: result.conversation_id
+        conversation_id: result.conversation_id,
+        scope: 'everyone'
       });
     }
 
-    res.json({ success: true, id: result.id });
+    res.json({ success: true, id: result.id, scope: result.scope });
   } catch (err) {
     console.error('deleteMessage error:', err);
     res.status(err.message.includes('Not allowed') || err.message.includes('not found') ? 403 : 500)
       .json({ error: err.message || 'Failed to delete message' });
+  }
+});
+
+// POST /api/conversations/:id/messages/:messageId/pin
+router.post('/:id/messages/:messageId/pin', authRequired, (req, res) => {
+  try {
+    const messageId = parseInt(req.params.messageId, 10);
+    const pinned = req.body?.pinned !== false;
+    const result = messageService.pinMessage(messageId, req.user.id, pinned);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`conv:${result.conversation_id}`).emit('message_pinned', result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(403).json({ error: err.message || 'Pin failed' });
   }
 });
 

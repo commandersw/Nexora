@@ -38,7 +38,7 @@ router.get('/me', authRequired, (req, res) => {
   const db = getDb();
   const profile = db.prepare(`
     SELECT u.id, u.username, u.created_at,
-           p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path, p.personal_channel_id
+           p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path, p.banner_path, p.personal_channel_id
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     WHERE u.id = ?
@@ -108,7 +108,7 @@ router.patch('/me', authRequired, (req, res) => {
 
     const profile = db.prepare(`
       SELECT u.id, u.username, u.created_at,
-             p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path, p.personal_channel_id
+             p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path, p.banner_path, p.personal_channel_id
       FROM users u
       JOIN user_profiles p ON p.user_id = u.id
       WHERE u.id = ?
@@ -156,13 +156,75 @@ router.post('/avatar', authRequired, (req, res) => {
   });
 });
 
+
+// POST /api/profile/banner
+router.post('/banner', authRequired, (req, res) => {
+  const bannerDir = path.join(__dirname, '../../data/uploads/banners');
+  if (!fs.existsSync(bannerDir)) fs.mkdirSync(bannerDir, { recursive: true });
+
+  const bannerStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, bannerDir),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+      cb(null, `banner_${req.user.id}_${Date.now()}${ext}`);
+    }
+  });
+  const bannerUpload = multer({
+    storage: bannerStorage,
+    limits: { fileSize: 8 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+      const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+      if (allowed.includes(file.mimetype)) cb(null, true);
+      else cb(new Error('Only JPEG, PNG, WEBP, GIF allowed'));
+    }
+  });
+
+  bannerUpload.single('banner')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Upload failed' });
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    try {
+      const db = getDb();
+      const relativePath = `/uploads/banners/${req.file.filename}`;
+      const old = db.prepare('SELECT banner_path FROM user_profiles WHERE user_id = ?').get(req.user.id);
+      if (old && old.banner_path) {
+        const oldPath = path.join(__dirname, '../../data', old.banner_path.replace(/^\//, ''));
+        if (fs.existsSync(oldPath)) { try { fs.unlinkSync(oldPath); } catch (e) {} }
+      }
+      db.prepare(`UPDATE user_profiles SET banner_path = ?, updated_at = datetime('now') WHERE user_id = ?`)
+        .run(relativePath, req.user.id);
+      res.json({ banner_path: relativePath, message: 'Banner updated' });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to save banner' });
+    }
+  });
+});
+
+// DELETE /api/profile/banner
+router.delete('/banner', authRequired, (req, res) => {
+  try {
+    const db = getDb();
+    const old = db.prepare('SELECT banner_path FROM user_profiles WHERE user_id = ?').get(req.user.id);
+    if (old && old.banner_path) {
+      const oldPath = path.join(__dirname, '../../data', old.banner_path.replace(/^\//, ''));
+      if (fs.existsSync(oldPath)) { try { fs.unlinkSync(oldPath); } catch (e) {} }
+    }
+    db.prepare(`UPDATE user_profiles SET banner_path = NULL, updated_at = datetime('now') WHERE user_id = ?`)
+      .run(req.user.id);
+    res.json({ message: 'Banner removed' });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to remove banner' });
+  }
+});
+
+
 // GET /api/profile/:username — public profile (respects privacy later)
 router.get('/:username', authRequired, (req, res) => {
   const db = getDb();
   const normalized = normalizeUsername(req.params.username);
   const profile = db.prepare(`
     SELECT u.id, u.username, u.created_at,
-           p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path
+           p.first_name, p.last_name, p.bio, p.birthday, p.avatar_path, p.banner_path
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     WHERE u.username = ?

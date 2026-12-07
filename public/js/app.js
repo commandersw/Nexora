@@ -14,6 +14,9 @@ const App = {
     this.bindProfile();
     this.bindModal();
     this.bindSearch();
+    this.bindContextMenu();
+    this.bindCreateModal();
+    this.bindReplyBar();
 
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' });
@@ -558,6 +561,7 @@ const App = {
         .catch(() => this.showToast('Network error'));
     }
     this.replyTo = null;
+    document.getElementById('reply-bar')?.classList.add('hidden');
   },
 
   appendMessage(msg, animate) {
@@ -569,7 +573,7 @@ const App = {
     if (!animate) div.style.animation = 'none';
     div.dataset.msgId = msg.id;
 
-    const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = this.formatTehran(msg.created_at);
     let replyHtml = '';
     if (msg.reply_to) {
       const replyName = msg.reply_to.sender_first_name || msg.reply_to.sender_username || '';
@@ -581,10 +585,21 @@ const App = {
       '<div class="msg-content">' + this.linkify(this.escapeHtml(msg.content || '')) + '</div>' +
       '<div class="time">' + time + '</div>';
 
-    if (isOutgoing) {
-      div.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        if (confirm('Delete this message?')) this.deleteMessage(msg.id);
+    div._msgData = msg;
+    if (msg.is_pinned) div.dataset.pinned = '1';
+
+    // Reply preview click → scroll to original
+    const rp = div.querySelector('.reply-preview');
+    if (rp && msg.reply_to_id) {
+      rp.style.cursor = 'pointer';
+      rp.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = container.querySelector('[data-msg-id="' + msg.reply_to_id + '"]');
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.classList.add('highlighted');
+          setTimeout(() => target.classList.remove('highlighted'), 1200);
+        }
       });
     }
 
@@ -613,6 +628,21 @@ const App = {
       .replace(/(https?:\/\/[^\s]+)/gi, '<span class="msg-link-external">$1</span>');
   },
 
+  
+  formatTehran(iso) {
+    try {
+      const d = new Date(iso);
+      return d.toLocaleTimeString('fa-IR', {
+        timeZone: 'Asia/Tehran',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+    } catch (e) {
+      return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  },
+
   escapeHtml(str) {
     if (!str) return '';
     const d = document.createElement('div');
@@ -632,6 +662,304 @@ const App = {
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
   }
+};
+
+
+  bindReplyBar() {
+    document.getElementById('reply-bar-close')?.addEventListener('click', () => {
+      this.replyTo = null;
+      document.getElementById('reply-bar')?.classList.add('hidden');
+    });
+  },
+
+  setReply(msg) {
+    this.replyTo = msg;
+    const bar = document.getElementById('reply-bar');
+    const text = document.getElementById('reply-bar-text');
+    if (bar && text) {
+      const name = msg.sender_first_name || msg.sender_username || 'Message';
+      text.textContent = 'Reply to ' + name + ': ' + (msg.content || '').slice(0, 60);
+      bar.classList.remove('hidden');
+    }
+    document.getElementById('message-input')?.focus();
+  },
+
+  bindContextMenu() {
+    const menu = document.getElementById('msg-ctx-menu');
+    if (!menu) return;
+    let longPressTimer = null;
+    let targetMsg = null;
+    let targetEl = null;
+
+    const hide = () => {
+      menu.classList.add('hidden');
+      document.querySelectorAll('.message.highlighted').forEach(el => el.classList.remove('highlighted'));
+      targetMsg = null;
+      targetEl = null;
+    };
+
+    const show = (msg, el, x, y) => {
+      targetMsg = msg;
+      targetEl = el;
+      el.classList.add('highlighted');
+      const isMine = msg.sender_id === this.user?.id;
+      const pinned = !!msg.is_pinned;
+      menu.innerHTML = `
+        <button data-act="reply">Reply</button>
+        <button data-act="pin">${pinned ? 'Unpin' : 'Pin'}</button>
+        <div class="ctx-divider"></div>
+        <button data-act="delete" class="danger">Delete</button>
+      `;
+      menu.classList.remove('hidden');
+      // position within viewport
+      const pad = 12;
+      const rect = menu.getBoundingClientRect();
+      let left = x;
+      let top = y;
+      if (left + 180 > window.innerWidth - pad) left = window.innerWidth - 180 - pad;
+      if (left < pad) left = pad;
+      if (top + 160 > window.innerHeight - pad) top = y - 160;
+      if (top < pad) top = pad;
+      menu.style.left = left + 'px';
+      menu.style.top = top + 'px';
+    };
+
+    // Right click
+    document.getElementById('messages-container')?.addEventListener('contextmenu', (e) => {
+      const el = e.target.closest('.message');
+      if (!el || !el.dataset.msgId) return;
+      e.preventDefault();
+      const id = Number(el.dataset.msgId);
+      // find message data from DOM is limited; store on element
+      const msg = el._msgData || { id, sender_id: el.classList.contains('outgoing') ? this.user?.id : 0, content: el.querySelector('.msg-content')?.textContent, is_pinned: el.dataset.pinned === '1' };
+      show(msg, el, e.clientX, e.clientY);
+    });
+
+    // Long press
+    document.getElementById('messages-container')?.addEventListener('touchstart', (e) => {
+      const el = e.target.closest('.message');
+      if (!el) return;
+      const touch = e.touches[0];
+      longPressTimer = setTimeout(() => {
+        const msg = el._msgData || { id: Number(el.dataset.msgId), sender_id: el.classList.contains('outgoing') ? this.user?.id : 0, content: el.querySelector('.msg-content')?.textContent, is_pinned: el.dataset.pinned === '1' };
+        show(msg, el, touch.clientX, touch.clientY);
+      }, 480);
+    }, { passive: true });
+
+    document.getElementById('messages-container')?.addEventListener('touchend', () => clearTimeout(longPressTimer));
+    document.getElementById('messages-container')?.addEventListener('touchmove', () => clearTimeout(longPressTimer));
+
+    document.addEventListener('click', (e) => {
+      if (!menu.contains(e.target)) hide();
+    });
+
+    menu.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn || !targetMsg) return;
+      const act = btn.dataset.act;
+      const msg = targetMsg;
+      const el = targetEl;
+      hide();
+
+      if (act === 'reply') {
+        this.setReply(msg);
+      } else if (act === 'pin') {
+        try {
+          const res = await fetch(`/api/conversations/${this.currentConversation.id}/messages/${msg.id}/pin`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ pinned: !msg.is_pinned })
+          });
+          const data = await res.json();
+          if (!res.ok) this.showToast(data.error || 'Pin failed');
+          else {
+            msg.is_pinned = data.is_pinned;
+            if (el) el.dataset.pinned = data.is_pinned ? '1' : '0';
+            this.showToast(data.is_pinned ? 'Pinned' : 'Unpinned');
+          }
+        } catch (err) { this.showToast('Pin failed'); }
+      } else if (act === 'delete') {
+        this.openDeleteDialog(msg, el);
+      }
+    });
+
+    // Delete dialog
+    const dlg = document.getElementById('delete-dialog');
+    document.getElementById('dlg-delete-cancel')?.addEventListener('click', () => dlg?.classList.add('hidden'));
+    document.getElementById('dlg-delete-me')?.addEventListener('click', () => this.confirmDelete('me'));
+    document.getElementById('dlg-delete-everyone')?.addEventListener('click', () => this.confirmDelete('everyone'));
+  },
+
+  openDeleteDialog(msg, el) {
+    this._pendingDelete = { msg, el };
+    document.getElementById('delete-dialog')?.classList.remove('hidden');
+  },
+
+  async confirmDelete(scope) {
+    const dlg = document.getElementById('delete-dialog');
+    dlg?.classList.add('hidden');
+    const pending = this._pendingDelete;
+    if (!pending) return;
+    const { msg, el } = pending;
+    this._pendingDelete = null;
+    if (el) el.classList.add('deleting');
+    try {
+      const res = await fetch(`/api/conversations/${this.currentConversation.id}/messages/${msg.id}?scope=${scope}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        el?.classList.remove('deleting');
+        this.showToast(data.error || 'Delete failed');
+        return;
+      }
+      // Wait for animation then remove
+      setTimeout(() => {
+        el?.remove();
+      }, 4000);
+    } catch (err) {
+      el?.classList.remove('deleting');
+      this.showToast('Delete failed');
+    }
+  },
+
+  bindCreateModal() {
+    const overlay = document.getElementById('create-modal');
+    if (!overlay) return;
+    let type = 'group';
+    let isPublic = true;
+    let step = 1;
+
+    const showStep = (n) => {
+      step = n;
+      overlay.querySelectorAll('.create-step').forEach(s => {
+        s.classList.toggle('active', Number(s.dataset.step) === n);
+      });
+    };
+
+    const open = (preferredType) => {
+      type = preferredType || 'group';
+      isPublic = true;
+      document.getElementById('create-name').value = '';
+      document.getElementById('create-bio').value = '';
+      document.getElementById('create-username').value = '';
+      document.getElementById('create-username-status').textContent = '';
+      overlay.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+      overlay.querySelectorAll('[data-vis]').forEach(b => b.classList.toggle('active', b.dataset.vis === 'public'));
+      document.getElementById('create-username-field').style.display = '';
+      document.getElementById('create-modal-title').textContent = type === 'channel' ? 'New Channel' : 'New Group';
+      showStep(1);
+      overlay.classList.remove('hidden');
+    };
+
+    const close = () => overlay.classList.add('hidden');
+
+    // Open from menu
+    document.querySelectorAll('[data-action="new-group"], [data-action="new-channel"]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        // override previous prompt handlers by stopping and opening modal
+      });
+    });
+
+    // Re-bind menu actions for create
+    const menu = document.getElementById('top-menu');
+    if (menu) {
+      menu.querySelectorAll('[data-action="new-group"], [data-action="new-channel"]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          menu.classList.add('hidden');
+          open(btn.dataset.action === 'new-channel' ? 'channel' : 'group');
+        };
+      });
+    }
+
+    document.getElementById('create-cancel')?.addEventListener('click', close);
+    overlay.querySelectorAll('[data-type]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        type = btn.dataset.type;
+        overlay.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('create-modal-title').textContent = type === 'channel' ? 'New Channel' : 'New Group';
+      });
+    });
+    overlay.querySelectorAll('[data-vis]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        isPublic = btn.dataset.vis === 'public';
+        overlay.querySelectorAll('[data-vis]').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('create-username-field').style.display = isPublic ? '' : 'none';
+      });
+    });
+    overlay.querySelectorAll('[data-next]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const n = Number(btn.dataset.next);
+        if (n === 2) {
+          showStep(2);
+        } else if (n === 3) {
+          const name = document.getElementById('create-name').value.trim();
+          if (!name) { this.showToast('Name is required'); return; }
+          showStep(3);
+        } else if (n === 1) {
+          showStep(1);
+        }
+      });
+    });
+
+    // username check
+    let utimer;
+    document.getElementById('create-username')?.addEventListener('input', () => {
+      clearTimeout(utimer);
+      const status = document.getElementById('create-username-status');
+      const u = document.getElementById('create-username').value.trim();
+      if (!u) { status.textContent = ''; return; }
+      utimer = setTimeout(async () => {
+        const endpoint = type === 'channel' ? '/api/channels/check-username' : '/api/groups/check-username';
+        try {
+          const res = await fetch(endpoint + '?username=' + encodeURIComponent(u), { credentials: 'include' });
+          const data = await res.json();
+          if (data.available) {
+            status.textContent = 'Available';
+            status.className = 'username-status ok';
+          } else {
+            status.textContent = 'Already taken';
+            status.className = 'username-status bad';
+          }
+        } catch (e) {
+          status.textContent = '';
+        }
+      }, 280);
+    });
+
+    document.getElementById('create-submit')?.addEventListener('click', async () => {
+      const name = document.getElementById('create-name').value.trim();
+      const bio = document.getElementById('create-bio').value.trim();
+      const username = document.getElementById('create-username').value.trim();
+      if (!name) { this.showToast('Name is required'); return; }
+      if (isPublic && !username) { this.showToast('Username required for public'); return; }
+      const endpoint = type === 'channel' ? '/api/channels' : '/api/groups';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ name, bio, isPublic, username: isPublic ? username : undefined })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          this.showToast(data.error || 'Creation failed');
+          return;
+        }
+        close();
+        this.showToast((type === 'channel' ? 'Channel' : 'Group') + ' created');
+        await this.loadChats();
+        const id = (data.group || data.channel || {}).id;
+        if (id) await this.openConversation(id);
+      } catch (err) {
+        this.showToast('Network error');
+      }
+    });
+  },
+
 };
 
 document.addEventListener('DOMContentLoaded', () => App.init());

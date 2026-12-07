@@ -2,10 +2,6 @@
 
 const { getDb } = require('../db/database');
 
-/**
- * Send a text message to a conversation.
- * Returns the created message object.
- */
 function sendTextMessage({ conversationId, senderId, content, replyToId = null }) {
   if (!content || typeof content !== 'string' || content.trim().length === 0) {
     throw new Error('Message content is required');
@@ -16,7 +12,6 @@ function sendTextMessage({ conversationId, senderId, content, replyToId = null }
 
   const db = getDb();
 
-  // Verify membership
   const member = db.prepare(`
     SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?
   `).get(conversationId, senderId);
@@ -24,7 +19,6 @@ function sendTextMessage({ conversationId, senderId, content, replyToId = null }
     throw new Error('Not a member of this conversation');
   }
 
-  // Validate reply_to if present
   if (replyToId) {
     const replyMsg = db.prepare(`
       SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND is_deleted = 0
@@ -39,38 +33,21 @@ function sendTextMessage({ conversationId, senderId, content, replyToId = null }
     VALUES (?, ?, ?, 'text', ?, 'sent')
   `).run(conversationId, senderId, content.trim(), replyToId);
 
-  const messageId = result.lastInsertRowid;
+  const messageId = Number(result.lastInsertRowid);
 
-  // Update conversation updated_at
   db.prepare(`
     UPDATE conversations SET updated_at = datetime('now') WHERE id = ?
   `).run(conversationId);
 
-  // Mark as read by sender
-  db.prepare(`
-    INSERT OR IGNORE INTO message_reads (message_id, user_id) VALUES (?, ?)
-  `).run(messageId, senderId);
-
   return getMessageById(messageId);
 }
 
-/**
- * Get a single message with sender info and reply preview.
- */
 function getMessageById(messageId) {
   const db = getDb();
   const msg = db.prepare(`
     SELECT
-      m.id,
-      m.conversation_id,
-      m.sender_id,
-      m.content,
-      m.content_type,
-      m.status,
-      m.reply_to_id,
-      m.is_deleted,
-      m.created_at,
-      m.updated_at,
+      m.id, m.conversation_id, m.sender_id, m.content, m.content_type, m.status,
+      m.reply_to_id, m.is_deleted, m.is_pinned, m.created_at, m.updated_at,
       u.username AS sender_username,
       p.first_name AS sender_first_name,
       p.last_name AS sender_last_name,
@@ -91,19 +68,15 @@ function getMessageById(messageId) {
       LEFT JOIN user_profiles p ON p.user_id = m.sender_id
       WHERE m.id = ?
     `).get(msg.reply_to_id);
-    msg.reply_to = reply;
+    msg.reply_to = reply || null;
   }
 
   return msg;
 }
 
-/**
- * Load messages for a conversation (paginated, newest first or chronological).
- */
 function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {}) {
   const db = getDb();
 
-  // Verify membership
   const member = db.prepare(`
     SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?
   `).get(conversationId, userId);
@@ -112,11 +85,16 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
   }
 
   let rows;
+  const baseWhere = `
+    m.conversation_id = ? AND m.is_deleted = 0
+    AND m.id NOT IN (SELECT message_id FROM message_deletions WHERE user_id = ?)
+  `;
+
   if (beforeId) {
     rows = db.prepare(`
       SELECT
         m.id, m.conversation_id, m.sender_id, m.content, m.content_type, m.status,
-        m.reply_to_id, m.is_deleted, m.created_at, m.updated_at,
+        m.reply_to_id, m.is_deleted, m.is_pinned, m.created_at, m.updated_at,
         u.username AS sender_username,
         p.first_name AS sender_first_name,
         p.last_name AS sender_last_name,
@@ -124,15 +102,15 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
       FROM messages m
       LEFT JOIN users u ON u.id = m.sender_id
       LEFT JOIN user_profiles p ON p.user_id = m.sender_id
-      WHERE m.conversation_id = ? AND m.is_deleted = 0 AND m.id < ?
+      WHERE ${baseWhere} AND m.id < ?
       ORDER BY m.created_at DESC
       LIMIT ?
-    `).all(conversationId, beforeId, limit);
+    `).all(conversationId, userId, beforeId, limit);
   } else {
     rows = db.prepare(`
       SELECT
         m.id, m.conversation_id, m.sender_id, m.content, m.content_type, m.status,
-        m.reply_to_id, m.is_deleted, m.created_at, m.updated_at,
+        m.reply_to_id, m.is_deleted, m.is_pinned, m.created_at, m.updated_at,
         u.username AS sender_username,
         p.first_name AS sender_first_name,
         p.last_name AS sender_last_name,
@@ -140,13 +118,12 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
       FROM messages m
       LEFT JOIN users u ON u.id = m.sender_id
       LEFT JOIN user_profiles p ON p.user_id = m.sender_id
-      WHERE m.conversation_id = ? AND m.is_deleted = 0
+      WHERE ${baseWhere}
       ORDER BY m.created_at DESC
       LIMIT ?
-    `).all(conversationId, limit);
+    `).all(conversationId, userId, limit);
   }
 
-  // Attach reply previews
   for (const msg of rows) {
     if (msg.reply_to_id) {
       const reply = db.prepare(`
@@ -156,20 +133,15 @@ function getMessages(conversationId, userId, { limit = 50, beforeId = null } = {
         LEFT JOIN user_profiles p ON p.user_id = m.sender_id
         WHERE m.id = ?
       `).get(msg.reply_to_id);
-      msg.reply_to = reply;
+      msg.reply_to = reply || null;
     }
   }
 
-  // Return chronological order (oldest first for display)
   return rows.reverse();
 }
 
-/**
- * Mark messages as read up to a certain message.
- */
 function markAsRead(conversationId, userId, upToMessageId = null) {
   const db = getDb();
-
   if (upToMessageId) {
     db.prepare(`
       INSERT OR IGNORE INTO message_reads (message_id, user_id)
@@ -186,21 +158,28 @@ function markAsRead(conversationId, userId, upToMessageId = null) {
 }
 
 /**
- * Soft-delete a message (only sender or authorized can delete).
+ * scope: 'me' | 'everyone'
  */
-function deleteMessage(messageId, userId) {
+function deleteMessage(messageId, userId, scope = 'everyone') {
   const db = getDb();
   const msg = db.prepare(`
-    SELECT id, sender_id, conversation_id FROM messages WHERE id = ? AND is_deleted = 0
+    SELECT id, sender_id, conversation_id, is_deleted FROM messages WHERE id = ?
   `).get(messageId);
 
-  if (!msg) {
+  if (!msg || msg.is_deleted) {
     throw new Error('Message not found');
   }
 
-  // For now: only the sender can delete (will expand for admin rights later)
+  if (scope === 'me') {
+    db.prepare(`
+      INSERT OR IGNORE INTO message_deletions (message_id, user_id) VALUES (?, ?)
+    `).run(messageId, userId);
+    return { id: messageId, conversation_id: msg.conversation_id, scope: 'me' };
+  }
+
+  // everyone — only sender for now (admin rights later)
   if (msg.sender_id !== userId) {
-    throw new Error('Not allowed to delete this message');
+    throw new Error('Not allowed to delete this message for everyone');
   }
 
   db.prepare(`
@@ -208,7 +187,28 @@ function deleteMessage(messageId, userId) {
     WHERE id = ?
   `).run(messageId);
 
-  return { id: messageId, conversation_id: msg.conversation_id };
+  return { id: messageId, conversation_id: msg.conversation_id, scope: 'everyone' };
+}
+
+function pinMessage(messageId, userId, pinned = true) {
+  const db = getDb();
+  const msg = db.prepare(`
+    SELECT id, conversation_id, sender_id, is_deleted FROM messages WHERE id = ?
+  `).get(messageId);
+
+  if (!msg || msg.is_deleted) throw new Error('Message not found');
+
+  const member = db.prepare(`
+    SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?
+  `).get(msg.conversation_id, userId);
+  if (!member) throw new Error('Not a member');
+
+  // Owner/admin or sender can pin for now
+  const canPin = member.role === 'owner' || member.role === 'admin' || msg.sender_id === userId;
+  if (!canPin) throw new Error('Not allowed to pin');
+
+  db.prepare(`UPDATE messages SET is_pinned = ? WHERE id = ?`).run(pinned ? 1 : 0, messageId);
+  return { id: messageId, conversation_id: msg.conversation_id, is_pinned: pinned ? 1 : 0 };
 }
 
 module.exports = {
@@ -216,5 +216,6 @@ module.exports = {
   getMessageById,
   getMessages,
   markAsRead,
-  deleteMessage
+  deleteMessage,
+  pinMessage
 };
