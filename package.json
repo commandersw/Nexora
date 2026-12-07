@@ -1,7 +1,7 @@
 {
   "name": "nexora",
   "version": "1.0.0",
-  "description": "Nexora – Next-Generation Minimal Messenger. Local-first, glass-designed messaging platform for Termux and beyond.",
+  "description": "Nexora \u2013 Next-Generation Minimal Messenger. Local-first, glass-designed messaging platform for Termux and beyond.",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
@@ -22,7 +22,7 @@
   "author": "commandersw",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.5.0"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
