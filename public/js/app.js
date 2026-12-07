@@ -207,19 +207,18 @@ const App = {
 
   /* ---------- Profile (direct edit) ---------- */
   bindProfile() {
-    document.getElementById('logout-btn').addEventListener('click', async () => {
+    document.getElementById('logout-btn')?.addEventListener('click', async () => {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
       this.user = null;
       if (this.socket) this.socket.disconnect();
       this.showAuth();
     });
 
-    document.getElementById('profile-form').addEventListener('submit', async (e) => {
+    document.getElementById('profile-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('save-profile-btn');
       btn.disabled = true;
       btn.textContent = 'Saving…';
-
       const payload = {
         firstName: document.getElementById('pf-first-name').value.trim(),
         lastName: document.getElementById('pf-last-name').value.trim(),
@@ -227,7 +226,6 @@ const App = {
         bio: document.getElementById('pf-bio').value.trim(),
         birthday: document.getElementById('pf-birthday').value || null
       };
-
       try {
         const res = await fetch('/api/profile/me', {
           method: 'PATCH',
@@ -250,17 +248,175 @@ const App = {
         btn.textContent = 'Save Changes';
       }
     });
+
+    // Avatar upload
+    const avBtn = document.getElementById('change-avatar-btn');
+    const avInput = document.getElementById('avatar-file-input');
+    avBtn?.addEventListener('click', () => avInput?.click());
+    avInput?.addEventListener('change', async () => {
+      const file = avInput.files?.[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        this.showToast('Image must be under 5MB');
+        return;
+      }
+      // Preview
+      const url = URL.createObjectURL(file);
+      const av = document.getElementById('profile-avatar');
+      if (av) {
+        av.innerHTML = '<img src="' + url + '" alt="">';
+      }
+      const fd = new FormData();
+      fd.append('avatar', file);
+      try {
+        const res = await fetch('/api/profile/avatar', { method: 'POST', credentials: 'include', body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          this.showToast(data.error || 'Upload failed');
+          this.fillProfileForm();
+          return;
+        }
+        if (this.user) this.user.avatar_path = data.avatar_path;
+        this.fillProfileForm();
+        this.showToast('Avatar updated');
+      } catch (e) {
+        this.showToast('Upload failed');
+        this.fillProfileForm();
+      }
+      avInput.value = '';
+    });
+
+    // Banner upload
+    const bnBtn = document.getElementById('change-banner-btn');
+    const bnInput = document.getElementById('banner-file-input');
+    bnBtn?.addEventListener('click', () => bnInput?.click());
+    bnInput?.addEventListener('change', async () => {
+      const file = bnInput.files?.[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        this.showToast('Banner must be under 8MB');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const banner = document.getElementById('profile-banner');
+      if (banner) banner.style.backgroundImage = 'url(' + url + ')';
+      const fd = new FormData();
+      fd.append('banner', file);
+      try {
+        const res = await fetch('/api/profile/banner', { method: 'POST', credentials: 'include', body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          this.showToast(data.error || 'Banner upload failed');
+          this.fillProfileForm();
+          return;
+        }
+        if (this.user) this.user.banner_path = data.banner_path;
+        this.fillProfileForm();
+        this.showToast('Banner updated');
+      } catch (e) {
+        this.showToast('Banner upload failed');
+        this.fillProfileForm();
+      }
+      bnInput.value = '';
+    });
+
+    this.bindSettings();
   },
 
   fillProfileForm() {
     if (!this.user) return;
-    document.getElementById('pf-first-name').value = this.user.first_name || '';
-    document.getElementById('pf-last-name').value = this.user.last_name || '';
-    document.getElementById('pf-username').value = this.user.username || '';
-    document.getElementById('pf-bio').value = this.user.bio || '';
-    document.getElementById('pf-birthday').value = this.user.birthday || '';
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+    set('pf-first-name', this.user.first_name);
+    set('pf-last-name', this.user.last_name);
+    set('pf-username', this.user.username);
+    set('pf-bio', this.user.bio);
+    set('pf-birthday', this.user.birthday);
     const initials = (this.user.first_name?.[0] || this.user.username?.[0] || '?').toUpperCase();
-    document.getElementById('avatar-initials').textContent = initials;
+    const av = document.getElementById('profile-avatar');
+    if (av) {
+      if (this.user.avatar_path) {
+        av.innerHTML = '<img src="' + this.user.avatar_path + '" alt="">';
+      } else {
+        av.innerHTML = '<span id="avatar-initials">' + initials + '</span>';
+      }
+    }
+    const banner = document.getElementById('profile-banner');
+    if (banner) {
+      if (this.user.banner_path) {
+        banner.style.backgroundImage = 'url(' + this.user.banner_path + ')';
+      } else {
+        banner.style.backgroundImage = '';
+      }
+    }
+  },
+
+  bindSettings() {
+    const home = document.getElementById('settings-home');
+    const showPanel = (name) => {
+      if (home) home.style.display = 'none';
+      document.querySelectorAll('.settings-panel').forEach(p => p.classList.remove('active'));
+      const panel = document.getElementById('settings-panel-' + name);
+      if (panel) panel.classList.add('active');
+    };
+    const showHome = () => {
+      document.querySelectorAll('.settings-panel').forEach(p => p.classList.remove('active'));
+      if (home) home.style.display = '';
+    };
+    document.querySelectorAll('[data-setting]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const s = btn.dataset.setting;
+        if (['privacy', 'appearance', 'account', 'chat', 'sessions'].includes(s)) showPanel(s);
+      });
+    });
+    document.querySelectorAll('.settings-back').forEach(btn => {
+      btn.addEventListener('click', showHome);
+    });
+    document.getElementById('goto-profile-btn')?.addEventListener('click', () => {
+      document.querySelector('.nav-item[data-tab="profile"]')?.click();
+    });
+    document.getElementById('save-appearance-btn')?.addEventListener('click', () => {
+      const bg = document.getElementById('appearance-bg')?.value || 'default';
+      localStorage.setItem('nexora_appearance_bg', bg);
+      this.applyAppearance(bg);
+      this.showToast('Appearance saved');
+    });
+    document.getElementById('save-chat-bg-btn')?.addEventListener('click', () => {
+      const bg = document.getElementById('chat-bg-select')?.value || 'default';
+      localStorage.setItem('nexora_chat_bg', bg);
+      this.applyChatBg(bg);
+      this.showToast('Chat background saved');
+    });
+    document.getElementById('save-privacy-btn')?.addEventListener('click', async () => {
+      // Persist locally until privacy API exists; structure ready
+      const prefs = {
+        last_seen: document.getElementById('priv-last-seen')?.value,
+        profile: document.getElementById('priv-profile')?.value,
+        bio: document.getElementById('priv-bio')?.value
+      };
+      localStorage.setItem('nexora_privacy', JSON.stringify(prefs));
+      this.showToast('Privacy preferences saved');
+    });
+    // restore
+    const savedBg = localStorage.getItem('nexora_appearance_bg');
+    if (savedBg) this.applyAppearance(savedBg);
+    const chatBg = localStorage.getItem('nexora_chat_bg');
+    if (chatBg) this.applyChatBg(chatBg);
+  },
+
+  applyAppearance(bg) {
+    const el = document.querySelector('.bg-ambient');
+    if (!el) return;
+    if (bg === 'deep') el.style.opacity = '0.35';
+    else if (bg === 'midnight') el.style.filter = 'hue-rotate(20deg) brightness(0.9)';
+    else { el.style.opacity = ''; el.style.filter = ''; }
+  },
+
+  applyChatBg(bg) {
+    const screen = document.getElementById('conversation-screen');
+    if (!screen) return;
+    if (bg === 'deep') screen.style.background = '#06070a';
+    else if (bg === 'midnight') screen.style.background = '#0a1020';
+    else screen.style.background = '#0a0b10';
   },
 
   /* ---------- Modal ---------- */
@@ -392,7 +548,10 @@ const App = {
       input.style.height = Math.min(input.scrollHeight, 120) + 'px';
     });
 
-    document.getElementById('send-btn').addEventListener('click', () => this.sendMessage());
+    if (!this._sendBound) {
+      this._sendBound = true;
+      document.getElementById('send-btn').addEventListener('click', () => this.sendMessage());
+    }
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -543,6 +702,8 @@ const App = {
     const input = document.getElementById('message-input');
     const text = input.value.trim();
     if (!text || !this.currentConversation) return;
+    if (this._sending) return;
+    this._sending = true;
     input.value = '';
     input.style.height = 'auto';
 
@@ -552,6 +713,7 @@ const App = {
         content: text,
         reply_to_id: this.replyTo?.id || null
       }, (ack) => {
+        this._sending = false;
         if (ack?.error) {
           this.showToast(ack.error);
           input.value = text;
@@ -571,7 +733,8 @@ const App = {
           if (data.message) this.appendMessage(data.message);
           else this.showToast(data.error || 'Failed to send');
         })
-        .catch(() => this.showToast('Network error'));
+        .catch(() => this.showToast('Network error'))
+        .finally(() => { this._sending = false; });
     }
     this.replyTo = null;
     document.getElementById('reply-bar')?.classList.add('hidden');
@@ -580,6 +743,9 @@ const App = {
   appendMessage(msg, animate) {
     if (animate === undefined) animate = true;
     const container = document.getElementById('messages-area') || document.getElementById('messages-container');
+    if (!container || !msg || msg.id == null) return;
+    // Deduplicate — critical for socket ACK + broadcast
+    if (container.querySelector('[data-msg-id="' + msg.id + '"]')) return;
     const isOutgoing = msg.sender_id === this.user?.id;
     const div = document.createElement('div');
     div.className = 'message ' + (isOutgoing ? 'outgoing' : 'incoming');
