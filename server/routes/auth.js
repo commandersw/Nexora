@@ -133,7 +133,11 @@ router.post('/register', authLimiter, async (req, res) => {
     });
   } catch (err) {
     console.error('Register error:', err);
-    res.status(500).json({ error: 'Registration failed' });
+    const msg = String(err && err.message || '');
+    if (msg.includes('UNIQUE') || msg.includes('unique')) {
+      return res.status(409).json({ error: 'Username is already taken' });
+    }
+    res.status(500).json({ error: 'Registration failed: ' + (msg.slice(0, 120) || 'server error') });
   }
 });
 
@@ -197,7 +201,7 @@ router.post('/login', authLimiter, async (req, res) => {
     });
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: 'Login failed' });
+    res.status(500).json({ error: 'Login failed: ' + String(err.message || 'server error').slice(0, 120) });
   }
 });
 
