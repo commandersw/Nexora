@@ -20,6 +20,7 @@ const conversationRoutes = require('./routes/conversations');
 const profileRoutes = require('./routes/profile');
 const searchRoutes = require('./routes/search');
 const groupRoutes = require('./routes/groups');
+const channelRoutes = require('./routes/channels');
 
 const app = express();
 const server = http.createServer(app);
@@ -54,6 +55,7 @@ app.use('/api/conversations', conversationRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/groups', groupRoutes);
+app.use('/api/channels', channelRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', name: 'Nexora', time: new Date().toISOString() });
@@ -129,7 +131,7 @@ io.on('connection', (socket) => {
     }
     try {
       const { conversation_id, content, reply_to_id } = payload || {};
-      const messageService = require('./services/messageService');
+      const messageService = require('./services/messages');
       const message = messageService.sendTextMessage({
         conversationId: Number(conversation_id),
         senderId: socket.user.id,

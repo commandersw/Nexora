@@ -13,6 +13,7 @@ const App = {
     this.bindConversation();
     this.bindProfile();
     this.bindModal();
+    this.bindSearch();
 
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' });
@@ -147,7 +148,39 @@ const App = {
         if (action === 'saved') await this.openSavedMessages();
         else if (action === 'new-chat') this.openNewChatModal();
         else if (action === 'new-group' || action === 'new-channel') {
-          this.showToast((action === 'new-group' ? 'Group' : 'Channel') + ' creation in next stage');
+          const isChannel = action === 'new-channel';
+          const name = prompt((isChannel ? 'Channel' : 'Group') + ' name:');
+          if (!name || !name.trim()) return;
+          const isPublic = confirm('Make it public? (OK = Public, Cancel = Private)');
+          let username = null;
+          if (isPublic) {
+            username = prompt('Public username (without @):');
+            if (!username) return;
+          }
+          const endpoint = isChannel ? '/api/channels' : '/api/groups';
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                name: name.trim(),
+                isPublic: !!isPublic,
+                username: username || undefined
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              this.showToast(data.error || 'Creation failed');
+              return;
+            }
+            this.showToast((isChannel ? 'Channel' : 'Group') + ' created');
+            await this.loadChats();
+            const id = (data.group || data.channel || {}).id;
+            if (id) await this.openConversation(id);
+          } catch (err) {
+            this.showToast('Network error');
+          }
         }
       });
     });
@@ -215,6 +248,85 @@ const App = {
   },
 
   /* ---------- Modal ---------- */
+  
+  bindSearch() {
+    const btn = document.getElementById('search-btn');
+    const overlay = document.getElementById('search-overlay');
+    const input = document.getElementById('global-search-input');
+    const closeBtn = document.getElementById('search-close');
+    const resultsEl = document.getElementById('search-results');
+    const emptyEl = document.getElementById('search-empty');
+    if (!btn || !overlay) return;
+
+    let timer = null;
+
+    const open = () => {
+      overlay.classList.remove('hidden');
+      setTimeout(() => input.focus(), 50);
+    };
+    const close = () => {
+      overlay.classList.add('hidden');
+      input.value = '';
+      resultsEl.innerHTML = '';
+      emptyEl.classList.add('hidden');
+    };
+
+    btn.addEventListener('click', (e) => { e.stopPropagation(); open(); });
+    closeBtn?.addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 1) {
+        resultsEl.innerHTML = '';
+        emptyEl.classList.add('hidden');
+        return;
+      }
+      timer = setTimeout(async () => {
+        try {
+          const res = await fetch('/api/search?q=' + encodeURIComponent(q), { credentials: 'include' });
+          const data = await res.json();
+          const results = data.results || [];
+          resultsEl.innerHTML = '';
+          if (results.length === 0) {
+            emptyEl.classList.remove('hidden');
+            return;
+          }
+          emptyEl.classList.add('hidden');
+          for (const r of results) {
+            const item = document.createElement('div');
+            item.className = 'search-result-item';
+            const name = r.name || r.username || 'Unknown';
+            const initial = name[0].toUpperCase();
+            const typeLabel = r.type === 'user' ? 'User' : r.type === 'group' ? 'Group' : 'Channel';
+            item.innerHTML = `
+              <div class="search-result-avatar">${this.escapeHtml(initial)}</div>
+              <div class="search-result-body">
+                <div class="search-result-name">${this.escapeHtml(name)}</div>
+                <div class="search-result-meta">@${this.escapeHtml(r.username || '')} ${r.bio ? '· ' + this.escapeHtml(r.bio.slice(0, 40)) : ''}</div>
+              </div>
+              <span class="search-result-type">${typeLabel}</span>
+            `;
+            item.addEventListener('click', async () => {
+              close();
+              if (r.type === 'user') {
+                await this.startPrivateChat(r.username);
+              } else {
+                // Open group/channel conversation
+                await this.openConversation(r.id);
+              }
+            });
+            resultsEl.appendChild(item);
+          }
+        } catch (err) {
+          console.error(err);
+          this.showToast('Search failed');
+        }
+      }, 220);
+    });
+  },
+
   bindModal() {
     const overlay = document.getElementById('modal-overlay');
     document.getElementById('modal-cancel').addEventListener('click', () => {
@@ -427,6 +539,8 @@ const App = {
         if (ack?.error) {
           this.showToast(ack.error);
           input.value = text;
+        } else if (ack?.message) {
+          this.appendMessage(ack.message);
         }
       });
     } else {
