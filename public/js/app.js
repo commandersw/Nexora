@@ -25,8 +25,9 @@ const App = {
         this.user = data.user;
         this.showMain();
         this.connectSocket();
-        await this.loadChats();
-        this.fillProfileForm();
+        try { this.connectSocket(); } catch (e) { console.warn(e); }
+        try { await this.loadChats(); } catch (e) { console.warn('loadChats', e); }
+        try { this.fillProfileForm(); } catch (e) {}
       } else {
         this.showAuth();
       }
@@ -66,7 +67,9 @@ const App = {
       e.preventDefault();
       const form = e.target;
       const errorEl = document.getElementById('login-error');
+      const btn = form.querySelector('button[type="submit"]');
       errorEl.textContent = '';
+      if (btn) { btn.disabled = true; btn.dataset._t = btn.textContent; btn.textContent = 'Signing in…'; }
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -77,15 +80,19 @@ const App = {
             password: form.password.value
           })
         });
-        const data = await res.json();
-        if (!res.ok) { errorEl.textContent = data.error || 'Login failed'; return; }
+        let data = {};
+        try { data = await res.json(); } catch (e) { data = { error: 'Invalid server response (' + res.status + ')' }; }
+        if (!res.ok) { errorEl.textContent = data.error || ('Login failed (' + res.status + ')'); return; }
         this.user = data.user;
         this.showMain();
-        this.connectSocket();
-        await this.loadChats();
-        this.fillProfileForm();
+        try { this.connectSocket(); } catch (e) {}
+        try { await this.loadChats(); } catch (e) { console.warn(e); }
+        try { this.fillProfileForm(); } catch (e) {}
       } catch (err) {
-        errorEl.textContent = 'Network error';
+        console.error('Login error:', err);
+        errorEl.textContent = err.name === 'TypeError' ? 'Cannot reach server' : ('Error: ' + (err.message || 'Network error'));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = btn.dataset._t || 'Sign In'; }
       }
     });
 
@@ -93,7 +100,9 @@ const App = {
       e.preventDefault();
       const form = e.target;
       const errorEl = document.getElementById('register-error');
+      const btn = form.querySelector('button[type="submit"]');
       errorEl.textContent = '';
+      if (btn) { btn.disabled = true; btn.dataset._t = btn.textContent; btn.textContent = 'Creating…'; }
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
@@ -105,15 +114,19 @@ const App = {
             password: form.password.value
           })
         });
-        const data = await res.json();
-        if (!res.ok) { errorEl.textContent = data.error || 'Registration failed'; return; }
+        let data = {};
+        try { data = await res.json(); } catch (e) { data = { error: 'Invalid server response (' + res.status + ')' }; }
+        if (!res.ok) { errorEl.textContent = data.error || ('Registration failed (' + res.status + ')'); return; }
         this.user = data.user;
         this.showMain();
-        this.connectSocket();
-        await this.loadChats();
-        this.fillProfileForm();
+        try { this.connectSocket(); } catch (e) {}
+        try { await this.loadChats(); } catch (e) { console.warn(e); }
+        try { this.fillProfileForm(); } catch (e) {}
       } catch (err) {
-        errorEl.textContent = 'Network error';
+        console.error('Register error:', err);
+        errorEl.textContent = err.name === 'TypeError' ? 'Cannot reach server' : ('Error: ' + (err.message || 'Network error'));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = btn.dataset._t || 'Create Account'; }
       }
     });
   },
@@ -661,9 +674,7 @@ const App = {
     toast.style.opacity = '1';
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
-  }
-};
-
+  },
 
   bindReplyBar() {
     document.getElementById('reply-bar-close')?.addEventListener('click', () => {
